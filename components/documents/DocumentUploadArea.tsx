@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { getErrorMessage, uploadDocument } from "@/lib/api/document";
+import { getErrorMessage, MAX_FILE_SIZE_MB, uploadDocument, validateUploadFile } from "@/lib/api/document";
 import { useDocumentStore } from "@/store/documentStore";
 
 type UploadStatus = "idle" | "uploading" | "success" | "error";
@@ -22,6 +22,16 @@ export default function DocumentUploadArea() {
     if (!file) return;
 
     setFileName(file.name);
+
+    // 형식/크기 사전 검사: 통과하지 못하면 서버로 전송하지 않음
+    const validationError = validateUploadFile(file);
+    if (validationError) {
+      setStatus("error");
+      setMessage(validationError);
+      if (inputRef.current) inputRef.current.value = "";
+      return;
+    }
+
     setStatus("uploading");
     setMessage("");
 
@@ -48,7 +58,7 @@ export default function DocumentUploadArea() {
         disabled={status === "uploading"}
       >
         <span className="text-sm text-muted-foreground">클릭하여 파일 선택</span>
-        <span className="mt-1 text-xs text-muted-foreground/60">PDF, DOCX, TXT 지원</span>
+        <span className="mt-1 text-xs text-muted-foreground/60">PDF, DOCX, TXT 지원 · 최대 {MAX_FILE_SIZE_MB}MB</span>
       </button>
       <input
         ref={inputRef}
