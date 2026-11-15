@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/store/authStore";
 import { useChatStore } from "@/store/chatStore";
-import { streamChat } from "@/lib/api/chat";
+import { ChatStreamError, streamChat } from "@/lib/api/chat";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import DocumentManagerDialog from "@/components/documents/DocumentManagerDialog";
@@ -55,13 +55,25 @@ export default function ChatPage() {
     startAssistantMessage();
     setIsStreaming(true);
 
-    await streamChat(
-      trimmed,
-      (sources) => setSourcesForLastMessage(sources),
-      // flushSync: 토큰마다 즉시 강제 렌더링하여 스트리밍 효과 구현
-      (chunk) => flushSync(() => appendToLastMessage(chunk)),
-      () => setIsStreaming(false)
-    );
+    try {
+      await streamChat(
+        trimmed,
+        (sources) => setSourcesForLastMessage(sources),
+        // flushSync: 토큰마다 즉시 강제 렌더링하여 스트리밍 효과 구현
+        (chunk) => flushSync(() => appendToLastMessage(chunk)),
+        () => setIsStreaming(false)
+      );
+    } catch (error) {
+      // 서버 오류(4xx/5xx) 또는 네트워크 오류: 빈 답변 대신 안내 문구를 답변 자리에 표시
+      const errorMessage =
+        error instanceof ChatStreamError
+          ? error.message
+          : "서버에 연결하지 못했습니다. 네트워크 상태를 확인한 뒤 다시 시도해주세요.";
+      appendToLastMessage(`⚠️ ${errorMessage}`);
+    } finally {
+      // 예외가 나도 입력창이 "응답 중..."에 멈추지 않도록 항상 해제
+      setIsStreaming(false);
+    }
   };
 
   const handleLogout = () => {

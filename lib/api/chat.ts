@@ -8,6 +8,7 @@ import type { SourceInfo } from "@/store/chatStore";
  * @param onSources 답변에 사용된 출처(파일명/페이지/청크 순번 목록) 수신 시 호출되는 콜백
  * @param onChunk 답변 토큰 수신 시마다 호출되는 콜백
  * @param onDone 스트리밍 완료 시 호출되는 콜백
+ * @throws ChatStreamError 서버가 오류 상태(401 포함)로 응답한 경우
  */
 export const streamChat = async (
   message: string,
@@ -25,6 +26,17 @@ export const streamChat = async (
       Accept: "text/event-stream",
     },
   });
+
+  // fetch는 4xx/5xx에서도 예외를 던지지 않으므로 상태 코드를 직접 확인
+  if (response.status === 401) {
+    // axios 인터셉터와 동일하게 토큰 삭제 후 로그인 페이지로 이동
+    localStorage.removeItem("token");
+    window.location.href = "/login";
+    throw new ChatStreamError("로그인이 만료되었습니다. 다시 로그인해주세요.");
+  }
+  if (!response.ok) {
+    throw new ChatStreamError(await readErrorMessage(response));
+  }
 
   if (!response.body) {
     onDone();
@@ -58,6 +70,35 @@ export const streamChat = async (
 
   onDone();
 };
+
+/**
+ * 채팅 스트리밍 요청 실패 시 사용자에게 보여줄 메시지를 담는 오류.
+ */
+export class ChatStreamError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ChatStreamError";
+  }
+}
+
+/**
+ * 실패 응답 본문에서 서버 오류 메시지를 꺼낸다. JSON이 아니거나 message가 없으면 기본 메시지를 반환한다.
+ *
+ * @param response 실패한 fetch 응답
+ * @return 표시할 오류 메시지
+ */
+async function readErrorMessage(response: Response): Promise<string> {
+  const fallback = `답변을 받지 못했습니다. 잠시 후 다시 시도해주세요. (오류 코드: ${response.status})`;
+  try {
+    const body: unknown = await response.json();
+    if (typeof body === "object" && body !== null && "message" in body && typeof body.message === "string") {
+      return body.message;
+    }
+  } catch {
+    // JSON이 아닌 응답은 기본 메시지 사용
+  }
+  return fallback;
+}
 
 /**
  * SSE 이벤트 블록에서 event 타입과 data 값을 추출한다.
