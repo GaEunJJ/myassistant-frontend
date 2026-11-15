@@ -29,6 +29,11 @@ export const useDocumentStore = create<DocumentState>((set) => ({
     set({ isLoading: true });
     try {
       const documents = await fetchDocumentsApi();
+      // 인증 리다이렉트 HTML 등 배열이 아닌 응답이 와도 화면이 깨지지 않도록 방어
+      if (!Array.isArray(documents)) {
+        set({ error: "문서 목록 응답 형식이 올바르지 않습니다. 다시 로그인해주세요." });
+        return;
+      }
       set({ documents, error: null });
     } catch (error) {
       set({ error: getErrorMessage(error, "문서 목록을 불러오지 못했습니다.") });
