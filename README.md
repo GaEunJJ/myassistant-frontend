@@ -22,6 +22,7 @@
 - **소셜 로그인** — 카카오, 네이버, Google OAuth2 로그인 지원
 - **AI 스트리밍 채팅** — SSE(Server-Sent Events) 방식으로 AI 응답을 토큰 단위로 실시간 수신
 - **문서 업로드** — PDF, DOCX, TXT 파일 업로드 시 백엔드에서 비동기 인덱싱 후 문서 기반 답변 제공
+- **문서 관리** — 내 문서 목록, 인덱싱 상태(대기/인덱싱 중/완료/실패) 확인, 문서 삭제. 인덱싱 중인 문서가 있으면 3초마다 상태를 다시 조회
 - **인증 상태 복원** — 페이지 새로고침 시 localStorage에서 인증 상태를 자동 복원
 
 ## 프로젝트 구조
@@ -37,19 +38,26 @@ myassistant-frontend/
 │   └── auth/callback/page.tsx  # 소셜 로그인 OAuth 콜백
 ├── components/
 │   ├── AuthProvider.tsx        # 앱 초기 로드 시 인증 상태 복원
-│   ├── DocumentUploadDialog.tsx # 문서 업로드 다이얼로그
 │   ├── SocialLoginButtons.tsx  # 소셜 로그인 버튼 목록
+│   ├── documents/
+│   │   ├── DocumentManagerDialog.tsx # 내 문서 다이얼로그 (업로드 + 목록)
+│   │   ├── DocumentUploadArea.tsx    # 파일 선택/업로드 영역
+│   │   ├── DocumentListItem.tsx      # 문서 1건 (상태, 삭제)
+│   │   └── DocumentStatusBadge.tsx   # 인덱싱 상태 배지
 │   └── ui/                    # shadcn/ui 기본 컴포넌트
+├── hooks/
+│   └── useDocumentPolling.ts   # 인덱싱 중인 문서 상태 polling
 ├── store/
 │   ├── authStore.ts            # 인증 상태 (Zustand)
-│   └── chatStore.ts            # 채팅 메시지 상태 (Zustand)
+│   ├── chatStore.ts            # 채팅 메시지 상태 (Zustand)
+│   └── documentStore.ts        # 내 문서 목록 상태 (Zustand)
 └── lib/
     ├── utils.ts
     └── api/
         ├── client.ts           # Axios 인스턴스 + JWT 인터셉터
         ├── auth.ts             # 회원가입/로그인 API
         ├── chat.ts             # SSE 스트리밍 채팅 API
-        └── document.ts         # 문서 업로드 API
+        └── document.ts         # 문서 업로드/목록/삭제 API
 ```
 
 ## 페이지 흐름
@@ -95,6 +103,8 @@ npm run start
 | POST | `/api/auth/login` | 로그인 |
 | GET | `/api/chat/stream` | SSE 스트리밍 채팅 |
 | POST | `/api/documents/upload` | 문서 업로드 |
+| GET | `/api/documents` | 내 문서 목록 (인덱싱 상태 포함) |
+| DELETE | `/api/documents/:id` | 문서 삭제 (벡터 데이터 포함) |
 | GET/POST | `/oauth2/authorization/:provider` | 소셜 로그인 (카카오/네이버/Google) |
 
 소셜 로그인은 백엔드가 OAuth2 인증 완료 후 `/auth/callback?token=<JWT>` 로 리다이렉트합니다.

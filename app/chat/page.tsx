@@ -8,7 +8,9 @@ import { useChatStore } from "@/store/chatStore";
 import { streamChat } from "@/lib/api/chat";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import DocumentUploadDialog from "@/components/DocumentUploadDialog";
+import DocumentManagerDialog from "@/components/documents/DocumentManagerDialog";
+import { useDocumentStore } from "@/store/documentStore";
+import { useDocumentPolling } from "@/hooks/useDocumentPolling";
 
 export default function ChatPage() {
   const router = useRouter();
@@ -23,8 +25,13 @@ export default function ChatPage() {
     setIsStreaming,
   } = useChatStore();
 
+  const resetDocuments = useDocumentStore((state) => state.reset);
+
   const [input, setInput] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  // 문서 목록 조회 + 인덱싱 중인 문서가 있으면 상태 polling
+  useDocumentPolling(isAuthenticated);
 
   // 비로그인 사용자 로그인 페이지로 이동
   useEffect(() => {
@@ -59,17 +66,19 @@ export default function ChatPage() {
 
   const handleLogout = () => {
     logout();
+    resetDocuments();
     router.push("/login");
   };
 
   return (
     <div className="flex flex-col h-screen bg-background">
       {/* 헤더 */}
-      <header className="flex items-center justify-between px-6 py-4 border-b">
+      <header className="flex items-center justify-between gap-2 px-4 py-4 border-b sm:px-6">
         <h1 className="text-lg font-semibold">My Assistant</h1>
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-muted-foreground">{username}</span>
-          <DocumentUploadDialog />
+        <div className="flex items-center gap-2 sm:gap-4">
+          {/* 모바일에서는 공간 확보를 위해 사용자명 숨김 */}
+          <span className="hidden text-sm text-muted-foreground sm:inline">{username}</span>
+          <DocumentManagerDialog />
           <Button variant="outline" size="sm" onClick={handleLogout}>
             로그아웃
           </Button>
