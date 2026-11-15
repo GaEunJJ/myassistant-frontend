@@ -1,23 +1,48 @@
 import type { SourceInfo } from "@/store/chatStore";
 
+/** conversation 이벤트 데이터: 답변이 저장되는 대화 정보 */
+export interface ConversationEvent {
+  conversationId: number;
+  title: string;
+}
+
+interface StreamChatOptions {
+  /** 사용자 질문 */
+  message: string;
+  /** 이어갈 대화 ID (null이면 서버가 새 대화를 만든다) */
+  conversationId: number | null;
+  /** 대화 정보 수신 시 호출 (스트림의 첫 이벤트) */
+  onConversation: (conversation: ConversationEvent) => void;
+  /** 답변에 사용된 출처(파일명/페이지/청크 순번 목록) 수신 시 호출 */
+  onSources: (sources: SourceInfo[]) => void;
+  /** 답변 토큰 수신 시마다 호출 */
+  onChunk: (chunk: string) => void;
+  /** 스트리밍 완료 시 호출 */
+  onDone: () => void;
+}
+
 /**
  * fetch API 기반 SSE 스트리밍으로 AI 채팅 응답과 출처를 수신한다.
  * EventSource는 Authorization 헤더를 지원하지 않아 fetch 방식 사용.
+ * 이벤트 순서: conversation → sources → token N건 [→ error]
  *
- * @param message 사용자 질문
- * @param onSources 답변에 사용된 출처(파일명/페이지/청크 순번 목록) 수신 시 호출되는 콜백
- * @param onChunk 답변 토큰 수신 시마다 호출되는 콜백
- * @param onDone 스트리밍 완료 시 호출되는 콜백
- * @throws ChatStreamError 서버가 오류 상태(401 포함)로 응답한 경우
+ * @param options 질문, 대화 ID, 이벤트별 콜백
+ * @throws ChatStreamError 서버가 오류 상태(401 포함)로 응답했거나 error 이벤트를 보낸 경우
  */
-export const streamChat = async (
-  message: string,
-  onSources: (sources: SourceInfo[]) => void,
-  onChunk: (chunk: string) => void,
-  onDone: () => void
-): Promise<void> => {
+export const streamChat = async ({
+  message,
+  conversationId,
+  onConversation,
+  onSources,
+  onChunk,
+  onDone,
+}: StreamChatOptions): Promise<void> => {
   const token = localStorage.getItem("token");
-  const url = `${process.env.NEXT_PUBLIC_API_URL}/api/chat/stream?message=${encodeURIComponent(message)}`;
+  const params = new URLSearchParams({ message });
+  if (conversationId != null) {
+    params.set("conversationId", String(conversationId));
+  }
+  const url = `${process.env.NEXT_PUBLIC_API_URL}/api/chat/stream?${params.toString()}`;
 
   const response = await fetch(url, {
     method: "GET",
@@ -60,10 +85,15 @@ export const streamChat = async (
 
     for (const rawEvent of rawEvents) {
       const { event, data } = parseEvent(rawEvent);
-      if (event === "sources") {
+      if (event === "conversation") {
+        onConversation(JSON.parse(data) as ConversationEvent);
+      } else if (event === "sources") {
         onSources(JSON.parse(data) as SourceInfo[]);
       } else if (event === "token") {
         onChunk(data);
+      } else if (event === "error") {
+        // 서버가 답변 생성 중 오류를 SSE 이벤트로 알린 경우
+        throw new ChatStreamError(data);
       }
     }
   }
@@ -90,12 +120,16 @@ export class ChatStreamError extends Error {
 async function readErrorMessage(response: Response): Promise<string> {
   const fallback = `답변을 받지 못했습니다. 잠시 후 다시 시도해주세요. (오류 코드: ${response.status})`;
   try {
-    const body: unknown = await response.json();
+    const text = await response.text();
+    // SSE 엔드포인트는 Accept: text/event-stream으로 요청하므로, 서버 오류 본문도
+    // `data:{"message":"..."}` 형태의 SSE로 직렬화되어 온다. 일반 JSON 본문도 함께 처리한다.
+    const json = text.trimStart().startsWith("data:") ? parseEvent(text.trim()).data : text;
+    const body: unknown = JSON.parse(json);
     if (typeof body === "object" && body !== null && "message" in body && typeof body.message === "string") {
       return body.message;
     }
   } catch {
-    // JSON이 아닌 응답은 기본 메시지 사용
+    // 파싱할 수 없는 응답은 기본 메시지 사용
   }
   return fallback;
 }

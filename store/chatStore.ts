@@ -16,6 +16,10 @@ export interface Message {
 interface ChatState {
   messages: Message[];
   isStreaming: boolean;
+  /** 현재 화면의 대화 ID (null이면 첫 질문 시 서버가 새 대화를 만든다) */
+  conversationId: number | null;
+  setConversation: (conversationId: number | null, messages: Message[]) => void;
+  setConversationId: (conversationId: number) => void;
   addUserMessage: (content: string) => void;
   startAssistantMessage: () => string;
   appendToLastMessage: (chunk: string) => void;
@@ -27,6 +31,17 @@ interface ChatState {
 export const useChatStore = create<ChatState>((set) => ({
   messages: [],
   isStreaming: false,
+  conversationId: null,
+
+  /**
+   * 대화를 전환한다. 저장된 대화를 열 때는 메시지 목록을, 새 대화를 시작할 때는 (null, [])를 넘긴다.
+   */
+  setConversation: (conversationId, messages) => set({ conversationId, messages }),
+
+  /**
+   * 새 대화의 첫 질문에 대해 서버가 발급한 대화 ID를 기록한다. (다음 질문부터 같은 대화로 이어짐)
+   */
+  setConversationId: (conversationId) => set({ conversationId }),
 
   addUserMessage: (content) =>
     set((state) => ({
@@ -77,5 +92,5 @@ export const useChatStore = create<ChatState>((set) => ({
 
   setIsStreaming: (value) => set({ isStreaming: value }),
 
-  clearMessages: () => set({ messages: [] }),
+  clearMessages: () => set({ messages: [], conversationId: null, isStreaming: false }),
 }));
