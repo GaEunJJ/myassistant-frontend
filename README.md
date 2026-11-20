@@ -2,6 +2,7 @@
 
 > 문서를 업로드하면 그 문서를 근거로 AI가 실시간 스트리밍으로 답변하고, 대화별로 이전 맥락을 이어서 질문할 수 있는 채팅 서비스의 프론트엔드
 
+[![CI](https://github.com/GaEunJJ/myassistant-frontend/actions/workflows/ci.yml/badge.svg)](https://github.com/GaEunJJ/myassistant-frontend/actions/workflows/ci.yml)
 ![Next.js](https://img.shields.io/badge/Next.js-16-black?style=flat-square&logo=nextdotjs)
 ![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript)
