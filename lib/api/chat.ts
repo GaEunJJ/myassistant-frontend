@@ -25,7 +25,8 @@ interface StreamChatOptions {
 
 /**
  * fetch API 기반 SSE 스트리밍으로 AI 채팅 응답과 출처를 수신한다.
- * EventSource는 Authorization 헤더를 지원하지 않아 fetch 방식 사용.
+ * EventSource는 Authorization 헤더와 POST 본문을 지원하지 않아 fetch 방식 사용.
+ * 질문은 URL이 아닌 POST 본문으로 보내 접속 로그 · 브라우저 기록에 남지 않게 한다.
  * 이벤트 순서: conversation → sources → token N건 [→ error]
  *
  * @param options 질문, 대화 ID, 이벤트별 콜백, 중지 신호
@@ -42,18 +43,17 @@ export const streamChat = async ({
   signal,
 }: StreamChatOptions): Promise<void> => {
   const token = localStorage.getItem("token");
-  const params = new URLSearchParams({ message });
-  if (conversationId != null) {
-    params.set("conversationId", String(conversationId));
-  }
-  const url = `${process.env.NEXT_PUBLIC_API_URL}/api/chat/stream?${params.toString()}`;
+  const url = `${process.env.NEXT_PUBLIC_API_URL}/api/chat/stream`;
 
   const response = await fetch(url, {
-    method: "GET",
+    method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
       Accept: "text/event-stream",
     },
+    // conversationId가 null이면 생략되어 서버가 새 대화를 만든다
+    body: JSON.stringify(conversationId != null ? { message, conversationId } : { message }),
     // abort되면 fetch와 진행 중인 reader.read()가 AbortError로 중단된다
     signal,
   });
