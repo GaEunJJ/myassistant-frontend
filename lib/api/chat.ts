@@ -19,6 +19,8 @@ interface StreamChatOptions {
   onChunk: (chunk: string) => void;
   /** 스트리밍 완료 시 호출 */
   onDone: () => void;
+  /** 답변 중지용 신호 (abort 시 연결을 끊고, 서버는 받은 데까지의 답변을 저장한다) */
+  signal?: AbortSignal;
 }
 
 /**
@@ -26,8 +28,9 @@ interface StreamChatOptions {
  * EventSource는 Authorization 헤더를 지원하지 않아 fetch 방식 사용.
  * 이벤트 순서: conversation → sources → token N건 [→ error]
  *
- * @param options 질문, 대화 ID, 이벤트별 콜백
+ * @param options 질문, 대화 ID, 이벤트별 콜백, 중지 신호
  * @throws ChatStreamError 서버가 오류 상태(401 포함)로 응답했거나 error 이벤트를 보낸 경우
+ * @throws DOMException(name="AbortError") signal로 중지한 경우 (isAbortError로 구분)
  */
 export const streamChat = async ({
   message,
@@ -36,6 +39,7 @@ export const streamChat = async ({
   onSources,
   onChunk,
   onDone,
+  signal,
 }: StreamChatOptions): Promise<void> => {
   const token = localStorage.getItem("token");
   const params = new URLSearchParams({ message });
@@ -50,6 +54,8 @@ export const streamChat = async ({
       Authorization: `Bearer ${token}`,
       Accept: "text/event-stream",
     },
+    // abort되면 fetch와 진행 중인 reader.read()가 AbortError로 중단된다
+    signal,
   });
 
   // fetch는 4xx/5xx에서도 예외를 던지지 않으므로 상태 코드를 직접 확인
@@ -109,6 +115,16 @@ export class ChatStreamError extends Error {
     super(message);
     this.name = "ChatStreamError";
   }
+}
+
+/**
+ * 사용자가 답변을 중지해서(AbortController.abort) 발생한 오류인지 확인한다.
+ *
+ * @param error catch로 잡은 오류
+ * @return 중지로 인한 오류이면 true
+ */
+export function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
 }
 
 /**

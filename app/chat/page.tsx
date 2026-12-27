@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
+import { Square } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { useChatStore } from "@/store/chatStore";
 import { useDocumentStore } from "@/store/documentStore";
 import { useConversationStore } from "@/store/conversationStore";
-import { ChatStreamError, streamChat } from "@/lib/api/chat";
+import { ChatStreamError, isAbortError, streamChat } from "@/lib/api/chat";
 import { useDocumentPolling } from "@/hooks/useDocumentPolling";
 import { useConversationSession } from "@/hooks/useConversationSession";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,14 @@ import ChatMessageBubble from "@/components/chat/ChatMessageBubble";
 import ConversationList from "@/components/conversations/ConversationList";
 import ConversationListDialog from "@/components/conversations/ConversationListDialog";
 
+// 중지한 답변 끝에 붙이는 문구 (서버가 이력에 저장하는 문구와 같게 맞춰 새로고침 전후 화면이 같다)
+const INTERRUPTED_SUFFIX = "(답변이 중단되었습니다)";
+
+/**
+ * 채팅 화면: 대화 목록, 메시지 목록, 질문 입력창(전송/중지)을 표시한다.
+ *
+ * @return 채팅 페이지
+ */
 export default function ChatPage() {
   const router = useRouter();
   const { isAuthenticated, username, logout } = useAuthStore();
@@ -39,6 +48,8 @@ export default function ChatPage() {
 
   const [input, setInput] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
+  // 진행 중인 답변 스트림을 끊기 위한 컨트롤러 (스트리밍 중이 아니면 null)
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   // 문서 목록 조회 + 인덱싱 중인 문서가 있으면 상태 polling
   useDocumentPolling(isAuthenticated);
@@ -47,6 +58,35 @@ export default function ChatPage() {
   const { openConversation, startNewConversation, isLoadingMessages, loadError } = useConversationSession(
     isAuthenticated ? username : null
   );
+
+  /**
+   * 진행 중인 답변 스트림이 있으면 연결을 끊는다. (서버는 받은 데까지의 답변을 이력에 저장)
+   */
+  const abortStreaming = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+  };
+
+  // 페이지를 벗어나면 진행 중인 스트림도 끊는다
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
+
+  /**
+   * 다른 대화를 연다. 답변 도중이면 먼저 중지해 이전 답변 토큰이 새 대화 화면에 섞이지 않게 한다.
+   *
+   * @param id 열 대화 ID
+   */
+  const handleOpenConversation = (id: number) => {
+    abortStreaming();
+    return openConversation(id);
+  };
+
+  /**
+   * 새 대화를 시작한다. 답변 도중이면 먼저 중지한다.
+   */
+  const handleNewConversation = () => {
+    abortStreaming();
+    startNewConversation();
+  };
 
   // 비로그인 사용자 로그인 페이지로 이동
   useEffect(() => {
@@ -60,6 +100,11 @@ export default function ChatPage() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  /**
+   * 질문을 보내고 답변을 스트리밍으로 받는다. 중지/오류 시 안내 문구를 답변 끝에 붙인다.
+   *
+   * @param e 폼 제출 이벤트
+   */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = input.trim();
@@ -67,13 +112,17 @@ export default function ChatPage() {
 
     setInput("");
     addUserMessage(trimmed);
-    startAssistantMessage();
+    const assistantMessageId = startAssistantMessage();
     setIsStreaming(true);
+
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
 
     try {
       await streamChat({
         message: trimmed,
         conversationId,
+        signal: abortController.signal,
         // 새 대화면 서버가 발급한 ID를 기억해 다음 질문부터 같은 대화로 이어가고, 사이드바 맨 위로 올림
         onConversation: (conversation) => {
           setConversationId(conversation.conversationId);
@@ -85,6 +134,15 @@ export default function ChatPage() {
         onDone: () => setIsStreaming(false),
       });
     } catch (error) {
+      // 대화 전환·로그아웃으로 이미 다른 화면이 되었으면, 그 화면에 문구를 붙이지 않는다
+      const lastMessage = useChatStore.getState().messages.at(-1);
+      if (lastMessage?.id !== assistantMessageId) return;
+
+      if (isAbortError(error)) {
+        // 사용자가 중지: 받은 데까지의 답변은 그대로 두고 중단 표시만 붙인다
+        appendToLastMessage(lastMessage.content ? `\n\n${INTERRUPTED_SUFFIX}` : INTERRUPTED_SUFFIX);
+        return;
+      }
       // 서버 오류(4xx/5xx, error 이벤트) 또는 네트워크 오류: 빈 답변 대신 안내 문구를 답변 자리에 표시
       const errorMessage =
         error instanceof ChatStreamError
@@ -92,12 +150,22 @@ export default function ChatPage() {
           : "서버에 연결하지 못했습니다. 네트워크 상태를 확인한 뒤 다시 시도해주세요.";
       appendToLastMessage(`⚠️ ${errorMessage}`);
     } finally {
-      // 예외가 나도 입력창이 "응답 중..."에 멈추지 않도록 항상 해제
-      setIsStreaming(false);
+      // 내 요청이 아직 현재 요청일 때만 정리 (중지 직후 보낸 새 질문의 컨트롤러를 지우지 않도록)
+      if (abortControllerRef.current === abortController) {
+        abortControllerRef.current = null;
+      }
+      // 예외가 나도 입력창이 응답 중 상태에 멈추지 않도록 해제 (다른 질문이 진행 중이면 그대로 둔다)
+      if (abortControllerRef.current === null) {
+        setIsStreaming(false);
+      }
     }
   };
 
+  /**
+   * 로그아웃하고 화면 데이터를 모두 초기화한다. 답변 도중이면 먼저 중지한다.
+   */
   const handleLogout = () => {
+    abortStreaming();
     logout();
     // 다른 사용자로 로그인했을 때 이전 사용자의 화면 데이터가 보이지 않도록 모두 초기화
     resetDocuments();
@@ -111,7 +179,7 @@ export default function ChatPage() {
       {/* 데스크톱 사이드바: 대화 목록 */}
       <aside className="hidden w-64 shrink-0 flex-col gap-4 border-r p-4 md:flex">
         <h1 className="text-lg font-semibold">My Assistant</h1>
-        <ConversationList onSelect={openConversation} onNew={startNewConversation} />
+        <ConversationList onSelect={handleOpenConversation} onNew={handleNewConversation} />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -119,7 +187,7 @@ export default function ChatPage() {
         <header className="flex items-center justify-between gap-2 border-b px-4 py-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <h1 className="text-lg font-semibold md:hidden">My Assistant</h1>
-            <ConversationListDialog onSelect={openConversation} onNew={startNewConversation} />
+            <ConversationListDialog onSelect={handleOpenConversation} onNew={handleNewConversation} />
           </div>
           <div className="flex items-center gap-2 sm:gap-4">
             {/* 모바일에서는 공간 확보를 위해 사용자명 숨김 */}
@@ -173,9 +241,17 @@ export default function ChatPage() {
               maxLength={2000}
               className="flex-1"
             />
-            <Button type="submit" disabled={isStreaming || isLoadingMessages || !input.trim()}>
-              {isStreaming ? "응답 중..." : "전송"}
-            </Button>
+            {/* 답변 중에는 전송 버튼 자리에 중지 버튼을 보여준다 */}
+            {isStreaming ? (
+              <Button type="button" variant="outline" onClick={abortStreaming} aria-label="답변 중지">
+                <Square className="fill-current" />
+                중지
+              </Button>
+            ) : (
+              <Button type="submit" disabled={isLoadingMessages || !input.trim()}>
+                전송
+              </Button>
+            )}
           </form>
         </footer>
       </div>
