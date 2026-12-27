@@ -33,14 +33,26 @@
    ▼  SSE 이벤트 수신
 conversation  → 서버가 발급한 대화 ID 저장, 사이드바 맨 위로 올림
 sources       → 답변 말풍선에 출처 표시
-token (N건)   → 답변 말풍선에 이어붙이기 (flushSync로 즉시 렌더링)
+token (N건)   → 답변 말풍선에 이어붙이기 (flushSync로 즉시 렌더링, 마크다운으로 표시)
 error         → ⚠️ 안내 문구 표시
+[중지 버튼]    → AbortController.abort() → 연결 끊김 → "(답변이 중단되었습니다)" 표시
 ```
 
 - `EventSource`는 `Authorization` 헤더를 붙일 수 없어 **fetch + ReadableStream**으로 SSE를 직접 파싱 (`lib/api/chat.ts`)
 - fetch 청크 경계와 SSE 이벤트 경계가 다를 수 있어 빈 줄(`\n\n`) 단위로 버퍼링해 완전한 이벤트만 처리
 - 401이면 토큰 삭제 후 로그인 페이지로 이동, 그 외 4xx/5xx·`error` 이벤트·네트워크 오류는 답변 자리에 안내 문구 표시
-- 예외가 나도 `finally`에서 스트리밍 상태를 해제해 입력창이 "응답 중..."에 멈추지 않음
+- 예외가 나도 `finally`에서 스트리밍 상태를 해제해 입력창이 응답 중 상태에 멈추지 않음
+
+### 답변 중지
+- 질문마다 `AbortController`를 만들어 fetch에 `signal`로 넘기고, 중지 버튼을 누르면 `abort()`로 연결을 끊는다
+- 서버(WebFlux)는 연결 끊김을 구독 취소로 감지해 LLM 생성을 멈추고, 받은 데까지의 답변 + "(답변이 중단되었습니다)"를 이력에 저장한다. 화면에도 같은 문구를 붙여 새로고침 전후 내용이 같다
+- 대화 전환 · 새 대화 · 로그아웃 · 페이지 이탈 시에도 자동으로 중지한다. 중지 후에는 답변 메시지 ID가 여전히 마지막 메시지일 때만 문구를 붙여, 이전 답변이 새로 연 대화에 섞이지 않게 한다
+
+### 마크다운 렌더링 (`components/chat/MarkdownContent.tsx`)
+- AI 답변만 `react-markdown` + `remark-gfm`(표 · 취소선 · 체크리스트)으로 렌더링하고, 내 질문은 입력한 그대로 표시한다
+- typography 플러그인 없이 요소별 Tailwind 클래스를 지정해 말풍선 크기에 맞춘다. 표 · 코드 블록은 넓으면 그 부분만 가로 스크롤
+- **보안:** 원문 HTML(`<script>` 등)은 실행하지 않고 글자로 보여준다(react-markdown 기본 동작, `rehype-raw` 미사용). 이미지는 그리지 않고 대체 텍스트만 표시해, 문서에 심어진 지시로 AI가 만든 외부 이미지 URL로 정보가 새는 것을 막는다
+- 스트리밍 중 아직 닫히지 않은 `**굵` 같은 문법은 잠시 기호로 보이다가 닫는 토큰이 오면 다시 그려진다
 
 ---
 
@@ -75,7 +87,8 @@ myassistant-frontend/
 │   ├── AuthProvider.tsx        # 앱 초기 로드 시 인증 상태 복원
 │   ├── SocialLoginButtons.tsx  # 소셜 로그인 버튼 목록
 │   ├── chat/
-│   │   └── ChatMessageBubble.tsx     # 메시지 말풍선 + 출처 표시
+│   │   ├── ChatMessageBubble.tsx     # 메시지 말풍선 + 출처 표시
+│   │   └── MarkdownContent.tsx       # AI 답변 마크다운 렌더링 (HTML 미실행, 이미지 차단)
 │   ├── conversations/
 │   │   ├── ConversationList.tsx      # 새 대화 버튼 + 대화 목록 (사이드바/다이얼로그 공용)
 │   │   ├── ConversationListItem.tsx  # 대화 1건 (선택, 2단계 삭제)
