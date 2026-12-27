@@ -52,6 +52,7 @@
 |---|---|---|
 | SSE 스트리밍 | `EventSource` 대신 **fetch + ReadableStream**으로 직접 파싱 | `EventSource`는 `Authorization` 헤더를 보낼 수 없음 |
 | 토큰 단위 렌더링 | 토큰마다 `flushSync`로 즉시 렌더링 | React 일괄 업데이트로 토큰이 몰려서 보이는 현상 방지 |
+| 민감 정보 URL 미노출 | 질문은 POST 본문으로 보내고, 소셜 로그인은 URL로 받은 1회용 코드를 POST로 JWT와 교환 | 질문 내용과 로그인 토큰이 접속 로그 · 방문 기록에 남지 않음 |
 | 답변 마크다운 | `react-markdown`으로 렌더링하되 원문 HTML은 실행하지 않고, 이미지는 대체 텍스트로만 표시 | AI 답변·문서에 섞인 `<script>` 실행(XSS)과 외부 이미지 URL을 통한 정보 유출 방지 |
 | 답변 중지 | `AbortController`로 fetch 연결을 끊고, 대화 전환 · 로그아웃 · 페이지 이탈 시에도 자동 중지 | 서버가 연결 끊김을 감지해 LLM 생성을 멈추고(비용 절감) 받은 데까지 저장, 이전 답변 토큰이 다른 대화에 섞이지 않음 |
 | 대화 이어가기 | SSE `conversation` 이벤트로 받은 대화 ID를 다음 질문에 전달 | 첫 질문에서 서버가 대화를 만들고 ID를 알려줌 |
@@ -99,7 +100,7 @@ npm run start
 ## 📡 백엔드 연동 요약
 
 - 인증 · 문서 · 대화 · 채팅 API 10개를 사용합니다. 모든 요청에 JWT를 자동으로 붙이고, 401이면 로그인 페이지로 이동합니다.
-- 채팅은 `GET /api/chat/stream`의 SSE 이벤트(`conversation` → `sources` → `token` [→ `error`])를 받아 화면에 반영합니다.
-- 소셜 로그인은 백엔드가 OAuth2 인증 완료 후 `/auth/callback?token=<JWT>` 로 리다이렉트합니다.
+- 채팅은 `POST /api/chat/stream`(본문에 질문)의 SSE 이벤트(`conversation` → `sources` → `token` [→ `error`])를 받아 화면에 반영합니다.
+- 소셜 로그인은 백엔드가 OAuth2 인증 완료 후 `/auth/callback?code=<1회용 코드>` 로 리다이렉트하고, 콜백 페이지가 `POST /api/auth/oauth2/token`으로 JWT와 교환합니다.
 
 → 엔드포인트 목록과 오류 처리 방식은 [API 연동 문서](docs/API.md) 참고

@@ -10,7 +10,8 @@
 |--------|------|------|------|
 | POST | `/api/auth/register` | 회원가입 | `lib/api/auth.ts` |
 | POST | `/api/auth/login` | 로그인 | `lib/api/auth.ts` |
-| GET | `/api/chat/stream?message=&conversationId=` | SSE 스트리밍 채팅 (conversationId 생략 시 새 대화) | `lib/api/chat.ts` |
+| POST | `/api/auth/oauth2/token` | 소셜 로그인 1회용 코드를 JWT로 교환 | `app/auth/callback/page.tsx` → `lib/api/auth.ts` |
+| POST | `/api/chat/stream` (본문 `{message, conversationId}`) | SSE 스트리밍 채팅 (conversationId 생략 시 새 대화) | `lib/api/chat.ts` |
 | GET | `/api/conversations` | 내 대화 목록 (최근 활동 순) | `lib/api/conversation.ts` |
 | GET | `/api/conversations/:id/messages` | 대화 메시지 (새로고침 복원용) | `lib/api/conversation.ts` |
 | DELETE | `/api/conversations/:id` | 대화 삭제 (메시지 포함) | `lib/api/conversation.ts` |
@@ -23,7 +24,7 @@
 
 - 로그인/회원가입 후 받은 JWT를 localStorage에 저장하고, Axios 요청 인터셉터가 모든 요청에 `Authorization: Bearer {JWT}`를 붙임 (`lib/api/client.ts`)
 - 응답이 401이면 토큰을 지우고 `/login`으로 이동 (SSE 채팅은 fetch를 쓰므로 `lib/api/chat.ts`에서 같은 처리를 직접 수행)
-- 소셜 로그인은 백엔드가 OAuth2 인증 완료 후 `/auth/callback?token=<JWT>` 로 리다이렉트합니다.
+- 소셜 로그인은 백엔드가 OAuth2 인증 완료 후 `/auth/callback?code=<1회용 코드>` 로 리다이렉트합니다. 콜백 페이지가 `POST /api/auth/oauth2/token`(`lib/api/auth.ts`)으로 JWT와 교환하며, 코드는 30초 동안 1번만 쓸 수 있습니다.
 
 ## 오류 응답
 

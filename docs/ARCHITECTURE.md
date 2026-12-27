@@ -20,7 +20,7 @@
 /login       로그인 (일반 + 소셜)
 /register    회원가입
 /chat        AI 채팅 (인증 필요)
-/auth/callback  소셜 로그인 콜백 (JWT 추출 후 /chat 이동)
+/auth/callback  소셜 로그인 콜백 (1회용 코드를 JWT로 교환 후 /chat 이동)
 ```
 
 ---
